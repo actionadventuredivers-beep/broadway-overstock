@@ -1,74 +1,76 @@
 # Broadway Overstock & Liquidation Depot — Hero Page + Sharon Chatbot
 
-A single-page hero site for Broadway Overstock & Liquidation Depot (opening soon in Long Branch, NJ) with a virtual assistant named **Sharon**.
+Single-page hero site for Broadway Overstock & Liquidation Depot (opening soon on Willow Ave, Long Branch, NJ) with a virtual assistant named **Sharon**.
+
+**Live site:** https://actionadventuredivers-beep.github.io/broadway-overstock/
 
 ## Architecture
 
 ```
-frontend/index.html   — served to the browser; NO API key embedded
-backend/app.py        — Flask proxy; holds NVIDIA API key server-side
+index.html            — the whole site (fonts + photos embedded; served by GitHub Pages)
+worker/src/index.js   — Cloudflare Worker "broadway-sharon": the chat backend (production)
+worker/wrangler.toml  — Worker config
+local-server.py       — optional local dev server (same /api/chat contract as the Worker)
 ```
 
-The frontend calls `POST /api/chat` on your backend. The backend adds the NVIDIA API key (from an environment variable) and forwards the request to NVIDIA NIM. This keeps the key out of the browser and out of Git.
+The browser never sees the NVIDIA API key:
+
+- On the live site, Sharon's widget posts `{ messages: [...] }` to
+  `https://broadway-sharon.wentlandwordsworth.workers.dev/chat`. The Worker adds the key
+  (stored as the Cloudflare **secret** `NVIDIA_API_KEY`), forces the model and Sharon's system
+  prompt, caps `max_tokens`, and only allows the site's origins (CORS).
+- In a local preview (`http://localhost:8000/...`) the widget posts to the same-origin
+  `/api/chat`, which `local-server.py` implements.
+
+NVIDIA's endpoint (`integrate.api.nvidia.com`) sends no CORS headers, so the browser cannot
+call it directly — that is why a small proxy is required.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `frontend/index.html` | Hero page + Sharon chat UI (no secrets) |
-| `backend/app.py` | Flask proxy server with NVIDIA NIM integration |
-| `.env.example` | Template for environment variables |
-| `.gitignore` | Excludes `.env`, `__pycache__`, etc. |
+| `index.html` | Hero page + gallery + map banner + Sharon chat UI (no secrets) |
+| `broadway-overstock-hero.html` | Redirects to `./` (old local filename still works) |
+| `worker/src/index.js` | Cloudflare Worker chat proxy (`POST /chat`, `GET /health`) |
+| `worker/wrangler.toml` | Worker name / entry / compatibility date |
+| `local-server.py` | Local preview server: static files + `POST /api/chat` |
 
-## Local Development
+## Chat backend (Cloudflare Worker)
 
-1. Copy `.env.example` to `.env` and add your NVIDIA API key:
-   ```bash
-   cp .env.example .env
-   # Edit .env and set NVIDIA_API_KEY=nvapi-YOUR_KEY
-   ```
+Deployed at `https://broadway-sharon.wentlandwordsworth.workers.dev`:
 
-2. Start the backend:
-   ```bash
-   python backend/app.py
-   ```
+- `POST /chat` → body `{ "messages": [ {role, content}, ... ] }` → returns the OpenAI-style
+  completion JSON from NVIDIA (`choices[0].message.content`).
+- `GET /health` → `{ "ok": true, "model": "..." }`.
+- CORS allowed origins: `https://actionadventuredivers-beep.github.io`, `http://localhost:8000`,
+  `http://127.0.0.1:8000`. Any other `Origin` gets `403`.
+- Requests must start with Sharon's system prompt (`"You are Sharon…"`), max 16 messages,
+  2000 chars each, `max_tokens` fixed at 700.
 
-3. Open `http://localhost:8000/` in your browser.
+Redeploy after editing the Worker:
 
-## Deploy to GitHub (Frontend Only)
-
-**Never commit your `.env` or any file containing the API key.**
-
-1. Initialize a repo:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: hero page + Sharon chat backend"
-   ```
-
-2. Create a new repository on GitHub (do NOT initialize with README).
-
-3. Add the remote and push:
-   ```bash
-   git remote add origin https://github.com/YOUR_USERNAME/broadway-overstock.git
-   git branch -M main
-   git push -u origin main
-   ```
-
-4. Add your `NVIDIA_API_KEY` as a **Repository Secret** or **Environment Variable** in your hosting platform (e.g., Render, Railway, Fly.io, PythonAnywhere, or your own server). The `.env` file is in `.gitignore` and will not be pushed.
-
-## Production Deployment
-
-Deploy `backend/app.py` to any Python hosting platform with the `NVIDIA_API_KEY` environment variable set. Serve `frontend/index.html` from the same origin (or configure CORS in `app.py` if serving from a different domain).
-
-The backend CORS is currently permissive (`CORS(app)`). For production, restrict it to your domain:
-```python
-CORS(app, origins=["https://your-domain.com"])
+```bash
+cd worker
+wrangler deploy
+wrangler secret put NVIDIA_API_KEY   # only needed when rotating the key
 ```
 
-## Security
+## Local preview
 
-- The NVIDIA API key lives only in `.env` (server-side, never committed).
-- The frontend contains no secrets.
-- Rotate your key immediately if it is ever accidentally committed.
-- For highest security, add rate limiting and request validation to `/api/chat`.
+```bash
+set NVIDIA_API_KEY=nvapi-YOUR_KEY     # PowerShell: $env:NVIDIA_API_KEY="nvapi-YOUR_KEY"
+python local-server.py
+# open http://localhost:8000/index.html
+```
+
+## GitHub Pages
+
+Pages serves the `main` branch, root folder (`/`). Any push to `main` goes live at
+https://actionadventuredivers-beep.github.io/broadway-overstock/.
+
+## Security notes
+
+- No API key in `index.html` or anywhere in this repo; the key lives in the Cloudflare Worker
+  secret and (for local dev only) in your environment.
+- The Worker is not a general-purpose LLM proxy: model, system prompt, token cap and origins
+  are enforced server-side. For heavier use, add rate limiting (e.g. a Workers KV counter per IP).

@@ -11,8 +11,9 @@
   /* ============================================================
      Broadway Overstock & Liquidation Depot — v2 "Warehouse Poster"
      Single self-contained file: fonts and photos are embedded. The only
-     external requests are the Bing Maps iframes: the map banner at #find-us
-     and the same map enlarged in its lightbox (#map-modal).
+     external requests are the Bing Maps iframes (banner #find-us + lightbox
+     #map-modal) and Sharon's chat API (Cloudflare Worker in worker/, which
+     keeps the NVIDIA key on the server).
      ============================================================ */
 
   /* ---------- Fonts (embedded) ---------- */
@@ -1571,11 +1572,15 @@
 <script>
 /* ============ Sharon — Virtual Assistant (Nemotron LLM) ============ */
 (function() {
-  /* Chat goes to the same-origin proxy at /api/chat, which adds the NVIDIA
-     API key server-side and forwards to NVIDIA. No key is embedded in this
-     page. Serve with:  python backend/app.py  ->  http://localhost:8000/ */
+  /* Chat is answered by a backend proxy that adds the NVIDIA API key server-side, so the key
+     never appears in this page: on the live site that is the Cloudflare Worker in worker/
+     (broadway-sharon.wentlandwordsworth.workers.dev/chat); in a local preview it is server.py's
+     same-origin /api/chat. (NVIDIA's endpoint sends no CORS headers, so the browser cannot
+     call it directly.) */
   const SHARON = {
-    endpoint: '/api/chat',
+    endpoint: (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+      ? '/api/chat'
+      : 'https://broadway-sharon.wentlandwordsworth.workers.dev/chat',
     systemPrompt: `You are Sharon, a friendly virtual assistant for Broadway Overstock & Liquidation Depot, an independent liquidation store opening soon in Long Branch, NJ.
 
 Key facts about the business (answer only from this information):
@@ -1589,6 +1594,7 @@ Key facts about the business (answer only from this information):
 
 Guidelines:
 - Be helpful, concise, and friendly.
+- Reply in plain text only (no markdown, no asterisks for emphasis). Keep answers short.
 - If a question is not covered by the facts above, say you don't have that detail and suggest joining the VIP group or checking back.
 - Never make up prices, dates, or addresses.
 - Remind users of the independent-liquidator disclaimer when relevant to brand questions.`,
@@ -1615,10 +1621,21 @@ Guidelines:
   toggle.addEventListener('click', () => setOpen(!isOpen));
   closeBtn.addEventListener('click', () => setOpen(false));
 
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function formatReply(s) {
+    return escapeHtml(s)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\n{2,}/g, '<br><br>')
+      .replace(/\n/g, '<br>');
+  }
+
   function addMessage(text, sender) {
     const div = document.createElement('div');
     div.className = 'msg ' + sender;
-    div.innerHTML = '<span class="name">' + (sender === 'sharon' ? 'Sharon' : 'You') + '</span>' + text;
+    div.innerHTML = '<span class="name">' + (sender === 'sharon' ? 'Sharon' : 'You') + '</span>' + (sender === 'sharon' ? formatReply(text) : escapeHtml(text));
     messages.appendChild(div);
     messages.scrollTop = messages.scrollHeight;
     return div;
@@ -1639,6 +1656,10 @@ Guidelines:
   }
 
   async function sharonReply(userText) {
+    if (window.location.protocol === 'file:') {
+      addMessage("The chat needs the local server. In the folder with this file, run `python server.py`, then open http://localhost:8000/broadway-overstock-hero.html and ask me again.", 'sharon');
+      return;
+    }
     setTyping(true);
     sendBtn.disabled = true;
     input.disabled = true;
@@ -1657,26 +1678,44 @@ Guidelines:
       const resp = await fetch(SHARON.endpoint, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + SHARON.apiKey
         },
         body: JSON.stringify({
-          message: userText,
-          history: history
+          messages: [
+            { role: 'system', content: SHARON.systemPrompt },
+            ...history,
+            { role: 'user', content: userText }
+          ],
+          temperature: 0.6,
+          max_tokens: 500,
+          stream: false
         })
       });
 
       if (!resp.ok) {
+        if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+          const e = new Error('No chat proxy at ' + SHARON.endpoint + ' (HTTP ' + resp.status + ')');
+          e.isNoProxy = true;
+          throw e;
+        }
         const errText = await resp.text().catch(() => '');
-        throw new Error('Chat error ' + resp.status + (errText ? ': ' + errText.slice(0,200) : ''));
+        throw new Error('API error ' + resp.status + (errText ? ': ' + errText.slice(0,200) : ''));
       }
 
       const data = await resp.json();
-      const reply = data.reply || "I'm sorry, I didn't get a clear response. Could you try again?";
+      const reply = data.choices && data.choices[0] && data.choices[0].message
+        ? data.choices[0].message.content
+        : "I'm sorry, I didn't get a clear response. Could you try again?";
 
       addMessage(reply, 'sharon');
     } catch (err) {
       console.error('Sharon error:', err);
-      addMessage("I'm having trouble connecting right now. Make sure the backend server is running (python backend/app.py), then try again. Or visit us Saturdays & Sundays at Willow Ave, Long Branch, NJ.", 'sharon');
+      if (err && err.isNoProxy) {
+        addMessage("The chat needs the local server. In the folder with this file, run `python server.py` (not `python -m http.server`), then reload this page.", 'sharon');
+      } else {
+        addMessage("I'm having trouble connecting right now. Please try again later, or visit us Saturdays & Sundays at Willow Ave, Long Branch, NJ.", 'sharon');
+      }
     } finally {
       setTyping(false);
       sendBtn.disabled = false;

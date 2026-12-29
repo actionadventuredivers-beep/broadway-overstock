@@ -1,0 +1,9 @@
+name = "broadway-sharon"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+no_bundle = true
+
+# Secret (set with:  wrangler secret put NVIDIA_API_KEY):
+#   NVIDIA_API_KEY = the NVIDIA NIM key used by the Sharon chat widget.
+# It is stored encrypted by Cloudflare and exposed to the Worker as env.NVIDIA_API_KEY.
