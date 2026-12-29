@@ -2,7 +2,7 @@
 
 Single-page hero site for Broadway Overstock & Liquidation Depot (opening soon on Willow Ave, Long Branch, NJ) with a virtual assistant named **Sharon**.
 
-**Live site:** https://actionadventuredivers-beep.github.io/broadway-overstock/
+**Live site:** https://actionadventuredivers-beep.github.io/ (root Pages site; the same page is also mirrored at https://actionadventuredivers-beep.github.io/broadway-overstock/)
 
 ## Architecture
 
