@@ -2,58 +2,49 @@
 
 Single-page hero site for Broadway Overstock & Liquidation Depot (opening soon on Willow Ave, Long Branch, NJ) with a virtual assistant named **Sharon**.
 
-**Live site:** https://actionadventuredivers-beep.github.io/broadway-overstock/ (project page on the same GitHub account as the aadivers site; the account root domain is not used by this project)
+**Live site:** https://broadway-overstock.wentlandwordsworth.workers.dev/
 
 ## Architecture
 
 ```
-index.html            — the whole site (fonts + photos embedded; served by GitHub Pages)
-worker/src/index.js   — Cloudflare Worker "broadway-sharon": the chat backend (production)
-worker/wrangler.toml  — Worker config
-local-server.py       — optional local dev server (same /api/chat contract as the Worker)
+index.html                 — the whole site (fonts + photos embedded)
+site-worker/build.py       — builds site-worker/dist/worker.js from index.html
+site-worker/wrangler.toml  — Cloudflare Worker "broadway-overstock" (serves the page)
+worker/src/index.js        — Cloudflare Worker "broadway-sharon" (chat backend)
+worker/wrangler.toml       — its config
+local-server.py            — optional local dev server (static files + /api/chat)
 ```
 
-The browser never sees the NVIDIA API key:
-
-- On the live site, Sharon's widget posts `{ messages: [...] }` to
-  `https://broadway-sharon.wentlandwordsworth.workers.dev/chat`. The Worker adds the key
-  (stored as the Cloudflare **secret** `NVIDIA_API_KEY`), forces the model and Sharon's system
-  prompt, caps `max_tokens`, and only allows the site's origins (CORS).
-- In a local preview (`http://localhost:8000/...`) the widget posts to the same-origin
-  `/api/chat`, which `local-server.py` implements.
-
-NVIDIA's endpoint (`integrate.api.nvidia.com`) sends no CORS headers, so the browser cannot
-call it directly — that is why a small proxy is required.
+- **Page hosting:** the `broadway-overstock` Worker returns `index.html` for `/` and `/index.html`
+  and 301-redirects `/broadway-overstock-hero.html` → `/`. Rebuild + redeploy after editing the page:
+  `python site-worker/build.py` then `wrangler deploy` inside `site-worker/`.
+- **Chat backend:** the page posts `{ messages: [...] }` to
+  `https://broadway-sharon.wentlandwordsworth.workers.dev/chat`. The Worker adds the NVIDIA API key
+  (Cloudflare **secret** `NVIDIA_API_KEY`), forces the model and Sharon's system prompt, caps
+  `max_tokens` at 700, and only allows these origins: the `broadway-overstock…workers.dev` site,
+  `https://actionadventuredivers-beep.github.io` (GitHub Pages mirror) and `http://localhost:8000`.
+- In a local preview (`http://localhost:8000/…`) the widget posts to same-origin `/api/chat`
+  (`local-server.py`). Opened as `file://` it shows a "run the server" note.
+- NVIDIA's endpoint sends no CORS headers, so the browser cannot call it directly — hence the proxy.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `index.html` | Hero page + gallery + map banner + Sharon chat UI (no secrets) |
-| `broadway-overstock-hero.html` | Redirects to `./` (old local filename still works) |
-| `worker/src/index.js` | Cloudflare Worker chat proxy (`POST /chat`, `GET /health`) |
-| `worker/wrangler.toml` | Worker name / entry / compatibility date |
-| `local-server.py` | Local preview server: static files + `POST /api/chat` |
+| `site-worker/build.py` | Embeds `index.html` into the site Worker |
+| `site-worker/dist/worker.js` | Generated output (git-ignored) |
+| `worker/src/index.js` | Chat proxy Worker (`POST /chat`, `GET /health`) |
+| `local-server.py` | Local preview: static files + `POST /api/chat` |
+| `broadway-overstock-hero.html` | Old filename; redirects to `./` |
 
-## Chat backend (Cloudflare Worker)
+## Deploy notes
 
-Deployed at `https://broadway-sharon.wentlandwordsworth.workers.dev`:
-
-- `POST /chat` → body `{ "messages": [ {role, content}, ... ] }` → returns the OpenAI-style
-  completion JSON from NVIDIA (`choices[0].message.content`).
-- `GET /health` → `{ "ok": true, "model": "..." }`.
-- CORS allowed origins: `https://actionadventuredivers-beep.github.io`, `http://localhost:8000`,
-  `http://127.0.0.1:8000`. Any other `Origin` gets `403`.
-- Requests must start with Sharon's system prompt (`"You are Sharon…"`), max 16 messages,
-  2000 chars each, `max_tokens` fixed at 700.
-
-Redeploy after editing the Worker:
-
-```bash
-cd worker
-wrangler deploy
-wrangler secret put NVIDIA_API_KEY   # only needed when rotating the key
-```
+- Workers were deployed with `wrangler deploy` (needs Workers Scripts edit). Secrets:
+  `wrangler secret put NVIDIA_API_KEY` inside `worker/`.
+- GitHub Pages (`main` branch root) still mirrors the page at
+  `https://actionadventuredivers-beep.github.io/broadway-overstock/`; the Workers URL above is the
+  public address to share.
 
 ## Local preview
 
@@ -63,14 +54,9 @@ python local-server.py
 # open http://localhost:8000/index.html
 ```
 
-## GitHub Pages
-
-Pages serves the `main` branch, root folder (`/`). Any push to `main` goes live at
-https://actionadventuredivers-beep.github.io/broadway-overstock/.
-
 ## Security notes
 
-- No API key in `index.html` or anywhere in this repo; the key lives in the Cloudflare Worker
-  secret and (for local dev only) in your environment.
-- The Worker is not a general-purpose LLM proxy: model, system prompt, token cap and origins
-  are enforced server-side. For heavier use, add rate limiting (e.g. a Workers KV counter per IP).
+- No API key in `index.html` or anywhere in this repo; the key lives in the `broadway-sharon`
+  Worker secret and (for local dev only) in your environment.
+- The chat Worker is not a general-purpose LLM proxy: model, system prompt, token cap and origins
+  are enforced server-side. For heavier use, add rate limiting.

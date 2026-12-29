@@ -11,6 +11,7 @@ const MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 
 // GitHub Pages origin (any path on it) + local preview servers.
 const ALLOWED_ORIGINS = [
+  'https://broadway-overstock.wentlandwordsworth.workers.dev',
   'https://actionadventuredivers-beep.github.io',
   'http://localhost:8000',
   'http://127.0.0.1:8000',

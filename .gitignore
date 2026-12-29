@@ -25,3 +25,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# generated worker bundle (built by site-worker/build.py)
+site-worker/dist/

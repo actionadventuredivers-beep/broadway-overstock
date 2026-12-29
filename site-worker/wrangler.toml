@@ -1,0 +1,5 @@
+name = "broadway-overstock"
+main = "dist/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+no_bundle = true
